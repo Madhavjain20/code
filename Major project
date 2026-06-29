@@ -1,0 +1,635 @@
+import tkinter as tk
+
+from tkinter import ttk, messagebox from datetime import datetime import zipfile, os
+import pandas as pd import numpy as np import random
+import matplotlib.pyplot as plt
+
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier from sklearn.linear_model import LogisticRegression from sklearn.tree import DecisionTreeClassifier
+from sklearn.metrics import accuracy_score, confusion_matrix import warnings
+warnings.filterwarnings("ignore")
+
+
+
+# SHAP optional try:
+import shap SHAP_AVAILABLE = True
+except Exception: SHAP_AVAILABLE = False
+ 
+# winsound optional (Windows) try:
+import winsound WINSOUND_AVAILABLE = True
+except Exception:
+
+WINSOUND_AVAILABLE = False
+
+
+
+#	Config
+
+ZIP_PATH = r"C:\Users\jaint\Downloads\archive (10).zip" # change if needed EXTRACT_DIR = "heart_dataset_extracted"
+
+
+# ---------- In-memory store ----------patient_records = [] model_accuracies = {}
+
+
+# ---------- Helper: Tooltip ----------def create_tooltip(widget, text):
+tooltip = tk.Toplevel(widget) tooltip.wm_overrideredirect(True) tooltip.withdraw()
+label = tk.Label(tooltip, text=text, background="#FFF9C4", relief="solid", borderwidth=1, justify="left", wraplength=300)
+
+label.pack()
+
+def enter(event):
+
+# position tooltip near widget
+ 
+try:
+
+x = widget.winfo_rootx() + 20 y = widget.winfo_rooty() + 20 tooltip.geometry(f"+{x}+{y}") tooltip.deiconify()
+except Exception: pass
+def leave(event): tooltip.withdraw()
+widget.bind("<Enter>", enter) widget.bind("<Leave>", leave)
+
+
+# ---------- Helper: Placeholder for Entry ----------def add_placeholder(entry, placeholder_text):
+def on_focus_in(event):
+
+if entry.get() == placeholder_text: entry.delete(0, 'end') entry.config(fg='black')
+def on_focus_out(event): if entry.get() == '':
+entry.insert(0, placeholder_text) entry.config(fg='gray40')
+entry.insert(0, placeholder_text) entry.config(fg='gray40') entry.bind('<FocusIn>', on_focus_in)
+ 
+entry.bind('<FocusOut>', on_focus_out)
+
+
+
+#	Main App
+
+class HeartApp(tk.Tk): def  init (self):
+super().  init  ()
+
+self.title("˜ ´˜` Heart Disease Prediction using Explainable AI") self.geometry("1200x780")
+self.configure(bg="#E8F8FF") self.resizable(True, True)
+
+
+# load data and train models before building UI ok = self._load_and_train()
+if not ok: return
+
+
+# style notebook style = ttk.Style(self)
+style.theme_use('default') style.configure("TNotebook", background="#E8F8FF")
+style.configure("TNotebook.Tab", font=("Segoe UI", 11), padding=[12,6])
+
+
+
+self.notebook = ttk.Notebook(self) self.notebook.pack(fill="both", expand=True, padx=10, pady=10)
+ 
+# create tabs self._create_home_tab() self._create_prediction_tab() self._create_performance_tab() self._create_records_tab() self._create_chatbot_tab()
+
+
+# ---------- Data load & train ----------def _load_and_train(self):
+# check zip exists
+
+if not os.path.exists(ZIP_PATH):
+
+messagebox.showerror("Dataset error", f"ZIP file not found at:\n{ZIP_PATH}\nPlease update ZIP_PATH in the script.")
+
+self.destroy() return False
+# extract
+
+if not os.path.exists(EXTRACT_DIR): os.makedirs(EXTRACT_DIR)
+with zipfile.ZipFile(ZIP_PATH, 'r') as z: z.extractall(EXTRACT_DIR)
+csvs = [f for f in os.listdir(EXTRACT_DIR) if f.endswith('.csv')] if not csvs:
+messagebox.showerror("Dataset error", "No CSV file found inside the ZIP.") self.destroy()
+return False
+csv_path = os.path.join(EXTRACT_DIR, csvs[0])
+ 
+df = pd.read_csv(csv_path).dropna() # identify target
+if 'target' in df.columns: self.target_col = 'target'
+elif 'heartdisease' in [c.lower() for c in df.columns]: # find actual name
+for c in df.columns:
+
+if c.lower() == 'heartdisease': self.target_col = c
+break
+
+else:
+
+self.target_col = df.columns[-1] self.df = df
+X = df.drop(columns=[self.target_col]) y = df[self.target_col]
+
+
+self.feature_columns = list(X.columns) # train/test
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42) self.X_train = X_train
+self.X_test = X_test self.y_train = y_train self.y_test = y_test
+
+
+self.models = {
+ 
+"Random Forest": RandomForestClassifier(random_state=42), "Logistic Regression": LogisticRegression(max_iter=2000), "Decision Tree": DecisionTreeClassifier(random_state=42)
+}
+
+
+
+for name, m in self.models.items(): m.fit(X_train, y_train)
+preds = m.predict(X_test)
+
+acc = accuracy_score(y_test, preds) model_accuracies[name] = round(acc * 100, 2)
+return True
+
+
+
+#	HOME TAB
+
+def _create_home_tab(self):
+
+home = tk.Frame(self.notebook, bg="#E8F8FF") self.notebook.add(home, text="¡•^_•  Home")
+
+tk.Label(home, text="˜ ´˜` Heart Disease Prediction using Explainable AI",
+
+font=("Times	New	Roman",	26,	"bold"),	bg="#E8F8FF", fg="#0B4870").pack(pady=12)
+
+tk.Label(home, text="Interactive & Explainable heart risk prediction with real-time tips and in-memory records.",
+
+font=("Segoe UI", 12), bg="#E8F8FF").pack()
+
+
+
+frame = tk.Frame(home, bg="#E8F8FF") frame.pack(padx=16, pady=12, fill="both", expand=False)
+ 
+left = tk.Frame(frame, bg="white", bd=1, relief="ridge") left.grid(row=0, column=0, padx=8, pady=8, sticky="nsew")
+tk.Label(left, text="About the Project", font=("Times New Roman", 14, "bold"), bg="white").pack(pady=6)
+
+proj = ("This project predicts heart disease risk using multiple machine learning models " "and provides explainability (feature importance / SHAP when available). "
+"It includes a prediction page with ranges & tooltips, dynamic health tips, "
+
+"a model performance dashboard, in-memory patient records, and an integrated
+chatbot.")
+
+tk.Label(left, text=proj, wraplength=420, justify="left", bg="white", font=("Segoe UI", 10)).pack(padx=8, pady=8)
+
+
+
+right = tk.Frame(frame, bg="white", bd=1, relief="ridge") right.grid(row=0, column=1, padx=8, pady=8, sticky="nsew")
+tk.Label(right, text="About Developer", font=("Times New Roman", 14, "bold"), bg="white").pack(pady=6)
+
+dev = "Tanisha Jain\nMCA (AI & ML)\nUniversity Institute of Computing\nUID: 24MCI10047"
+
+tk.Label(right, text=dev, justify="left", bg="white", font=("Segoe UI", 11)).pack(padx=8, pady=8)
+
+
+
+tk.Label(right, text="Recent Predictions (last 5)", font=("Segoe UI", 11, "bold"), bg="white").pack(pady=(6,0))
+
+self.home_history	=	tk.Text(right,	height=8,	width=45,	bg="#FAFCFD", state="disabled", font=("Segoe UI", 10))
+
+self.home_history.pack(padx=8, pady=6)
+
+
+
+btns = tk.Frame(home, bg="#E8F8FF")
+ 
+btns.pack(pady=6)
+
+ttk.Button(btns,	text="Go	to	Prediction",	command=lambda: self.notebook.select(1)).grid(row=0, column=0, padx=6)
+
+ttk.Button(btns,	text="View	Model	Performance",	command=lambda: self.notebook.select(2)).grid(row=0, column=1, padx=6)
+
+ttk.Button(btns,	text="Open	Records",	command=lambda: self.notebook.select(3)).grid(row=0, column=2, padx=6)
+
+ttk.Button(btns,	text="Open	Chatbot",	command=lambda: self.notebook.select(4)).grid(row=0, column=3, padx=6)
+
+
+
+self._refresh_home_history()
+
+
+
+def _refresh_home_history(self): self.home_history.config(state="normal") self.home_history.delete(1.0, tk.END) for rec in patient_records[-5:]:
+t = f"{rec['timestamp']} | Model: {rec['model']} | {rec['result']} | {rec['prob']:.2f}%" self.home_history.insert(tk.END, t + "\n" + "-"*70 + "\n")
+self.home_history.config(state="disabled")
+
+
+
+# ---------- PREDICTION TAB ----------
+
+def _create_prediction_tab(self):
+
+pred = tk.Frame(self.notebook, bg="#F3FEF9") self.notebook.add(pred, text="*˛C Prediction")
+
+tk.Label(pred, text="Enter Patient Parameters", font=("Times New Roman", 18, "bold"), bg="#F3FEF9", fg="#075E54").pack(pady=8)
+ 
+# Expected fields and ranges / tooltips (for common heart dataset names) field_info = {
+"age": ("Age (years) [>=18]", "Patient age in years. Must be 18 or older.", (18, 120)), "sex": ("Sex [0/1]", "0 = female, 1 = male", (0,1)),
+"cp":	("Chest	Pain	Type	[0-3]",	"0=typical	angina,1=atypical,2=non-anginal,3=asymptomatic", (0,3)),
+"trestbps": ("Resting BP [mmHg]", "Typical range 90-200 (resting blood pressure)", (70, 250)),
+
+"chol": ("Cholesterol [mg/dl]", "Serum cholesterol in mg/dl (typical 100-600)", (100,
+600)),
+
+"fbs": ("Fasting BS [0/1]", "0 = <=120 mg/dl, 1 = >120 mg/dl", (0,1)),
+
+"restecg": ("Resting ECG [0-2]", "0=normal,1=ST-T abnormality,2=LVH", (0,2)),
+
+"thalach": ("Max Heart Rate", "Maximum heart rate achieved (typical 70-220)", (50,
+220)),
+
+"exang": ("Exercise Induced Angina [0/1]", "0 = no, 1 = yes", (0,1)),
+
+"oldpeak": ("ST depression (oldpeak)", "ST depression induced by exercise relative to rest (e.g., 0.0-6.0)", (0.0, 10.0)),
+
+"slope": ("Slope [0-2]", "Slope of the peak exercise ST segment (0-2)", (0,2)),
+
+"ca": ("Major vessels (ca) [0-4]", "Number of major vessels colored by fluoroscopy (0-4)", (0,4)),
+
+"thal": ("Thal [0-3]", "1=normal,2=fixed defect,3=reversible defect (some datasets vary)", (0,3))
+
+}
+
+
+
+# Build input fields for columns that exist in dataset. inputs_frame = tk.Frame(pred, bg="#F3FEF9") inputs_frame.pack(side="left", fill="y", padx=12, pady=8)
+
+
+self.input_vars = {}
+ 
+# Prefer canonical order; otherwise use feature_columns
+
+canonical_order	=
+["age","sex","cp","trestbps","chol","fbs","restecg","thalach","exang","oldpeak","slope","ca"," thal"]
+
+features_to_show = [] for c in canonical_order:
+if c in [f.lower() for f in self.feature_columns]: # get original column name casing
+orig = [f for f in self.feature_columns if f.lower()==c][0] features_to_show.append(orig)
+# If some features remain (not canonical), append them (but limited) for f in self.feature_columns:
+if f not in features_to_show and len(features_to_show) < 12: features_to_show.append(f)
+
+
+for feat in features_to_show: lbl_text = feat
+tooltip_text = f"Enter numeric value for {feat}." placeholder = ""
+# match lowercase key key = feat.lower()
+if key in field_info:
+
+lbl_text = field_info[key][0] tooltip_text = field_info[key][1] rng = field_info[key][2]
+if isinstance(rng[0], int) and isinstance(rng[1], int):
+ 
+placeholder = f"{rng[0]} - {rng[1]}" else:
+placeholder = f"{rng[0]} - {rng[1]}"
+
+row = tk.Frame(inputs_frame, bg="#F3FEF9") row.pack(anchor="w", pady=4)
+tk.Label(row,	text=lbl_text	+	":",	width=24,	anchor="w",	bg="#F3FEF9", font=("Segoe UI", 10)).pack(side="left")
+
+ent = tk.Entry(row, width=14) ent.pack(side="left")
+if placeholder:
+
+add_placeholder(ent, placeholder) create_tooltip(ent, tooltip_text) self.input_vars[feat] = ent
+
+
+# Controls
+
+ctrl = tk.Frame(pred, bg="#F3FEF9") ctrl.pack(side="left", anchor="n", padx=10)
+tk.Label(ctrl, text="Choose Model:", bg="#F3FEF9").pack(anchor="w") self.model_select = ttk.Combobox(ctrl, values=list(self.models.keys()), state="readonly") self.model_select.set("Random Forest")
+self.model_select.pack(pady=6)
+
+predict_btn = tk.Button(ctrl, text="Predict", bg="#00B9F1", fg="white", font=("Segoe UI", 11, "bold"),
+
+command=self._on_predict, width=18) predict_btn.pack(pady=6)
+self.quick_tips_label = tk.Label(ctrl, text="Health tips appear here after prediction", wraplength=260, bg="#F3FEF9")
+ 
+self.quick_tips_label.pack(pady=8)
+
+
+
+# Right panel for result and pie chart right_panel = tk.Frame(pred, bg="#F3FEF9")
+right_panel.pack(side="left", fill="both", expand=True, padx=12, pady=8)
+
+self.result_title = tk.Label(right_panel, text="Result will appear here", font=("Segoe UI", 16, "bold"), bg="#F3FEF9")
+
+self.result_title.pack(pady=8)
+
+self.heart_label = tk.Label(right_panel, text=" ³£ˇ", font=("Arial", 60), bg="#F3FEF9") self.heart_label.pack(pady=6)
+self._heart_big = False self._animate_heart()
+self.pie_container = tk.Frame(right_panel, bg="#F3FEF9") self.pie_container.pack(pady=6, fill="both", expand=True)
+
+def _animate_heart(self):
+
+size = 70 if self._heart_big else 60 self.heart_label.config(font=("Arial", size)) self._heart_big = not self._heart_big self.after(600, self._animate_heart)
+
+
+def _on_predict(self):
+
+# collect & validate inputs values = []
+for feat, ent in self.input_vars.items(): val = ent.get().strip()
+ 
+# if placeholder exists, it will be like "min - max" if val == "" or ' - ' in val and val.replace(' ', '') == '':
+messagebox.showerror("Input error", f"Please enter value for '{feat}'") return
+# if placeholder present and user did not change, still string "min - max" -> invalid if ' - ' in val and not any(ch.isdigit() for ch in val):
+messagebox.showerror("Input error", f"Please enter numeric value for '{feat}'") return
+# try convert to float try:
+vnum = float(val) except Exception:
+# maybe placeholder still present like "70 - 200" -> invalid # try to parse digits
+try:
+vnum = float(''.join(ch for ch in val if (ch.isdigit() or ch=='.' or ch=='-'))) except Exception:
+messagebox.showerror("Input error", f"Invalid numeric value for '{feat}'") return
+# age enforcement if field is age
+
+if feat.lower() == 'age' and vnum < 18:
+
+messagebox.showerror("Age restriction", "Age must be 18 or above.") return
+values.append(vnum)
+ 
+# prepare array - models expect the same feature ordering used during training.
+# We used self.feature_columns initially; ensure ordering matches what model expects. # We'll attempt to build vector in that order. If some features weren't shown (we limited
+to 12),
+
+# we will fill remaining with zeros as fallback. model_features = self.feature_columns
+input_map = {} # mapping original feature -> provided value or 0 # provided features are order of self.input_vars keys provided_keys = list(self.input_vars.keys())
+for i, k in enumerate(provided_keys): input_map[k] = values[i]
+# Build vector aligned to model_features vec = []
+for feat in model_features: if feat in input_map:
+vec.append(input_map[feat]) else:
+# try match case-insensitive matched = None
+for pk in provided_keys:
+if pk.lower() == feat.lower(): matched = pk
+break if matched:
+vec.append(input_map[matched]) else:
+ 
+# fill with 0 vec.append(0.0)
+arr = np.array(vec).reshape(1, -1)
+
+
+
+model_name = self.model_select.get() model = self.models[model_name] try:
+pred = model.predict(arr)[0]
+
+prob = model.predict_proba(arr)[0][1] * 100 except Exception:
+pred = model.predict(arr)[0]
+
+prob = 100.0 if pred == 1 else 0.0
+
+
+
+# update visuals
+
+if pred == 1 or prob > 50: self.heart_label.config(fg="#D32F2F")
+self.result_title.config(text=f"⚠ HIGH RISK — {prob:.2f}% chance", fg="#D32F2F") if WINSOUND_AVAILABLE:
+try:
+
+winsound.Beep(800, 400) except Exception:
+pass
+
+else:
+
+self.heart_label.config(fg="#2E7D32")
+ 
+self.result_title.config(text=f"⬛	LOW	RISK	—	{prob:.2f}%	chance", fg="#2E7D32")
+
+
+
+# pie chart
+
+for w in self.pie_container.winfo_children(): w.destroy()
+fig, ax = plt.subplots(figsize=(4,3), dpi=90) labels = ['No Risk', 'Risk']
+sizes = [100-prob, prob]
+colors = ['#66BB6A', '#FF7043']
+
+ax.pie(sizes,	labels=labels,	autopct='%1.1f%%',	colors=colors,	startangle=90, textprops={'fontsize':10})
+
+ax.set_title("Prediction Probability")
+
+canvas = FigureCanvasTkAgg(fig, master=self.pie_container) canvas.draw()
+canvas.get_tk_widget().pack()
+
+
+
+# dynamic tips
+
+tips = self._generate_tips_from_inputs(input_map) self.quick_tips_label.config(text="\n".join(tips))
+
+
+# save record rec = {
+"timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "inputs": input_map,
+"model": model_name,
+ 
+"result": "High" if pred==1 or prob>50 else "Low", "prob": prob
+}
+
+patient_records.append(rec) self._refresh_home_history() try:
+self.load_records() except Exception:
+pass
+
+
+
+# update explainability display in performance tab try:
+self._update_explainability(model_name, arr) except Exception:
+pass
+
+
+
+def _generate_tips_from_inputs(self, inputs_dict): tips = []
+# cholesterol
+
+for key in inputs_dict: lk = key.lower()
+if 'chol' in lk:
+
+ 
+
+
+
+doctor.")
+ 
+if inputs_dict[key] > 240:
+
+tips.append("⚠ High Cholesterol: Reduce saturated fats, add fiber & consult
+ 
+
+else:
+ 
+tips.append("Cholesterol okay — keep balanced diet.") break
+# blood pressure
+
+for key in inputs_dict: lk = key.lower()
+if 'bp' in lk or 'trestbps' in lk: if inputs_dict[key] > 140:
+tips.append("⚠ High BP: Reduce salt, exercise, consult doctor.") else:
+tips.append("BP looks fine — maintain healthy lifestyle.") break
+# chest pain
+
+for key in inputs_dict:
+
+if 'cp' == key.lower() or 'chest' in key.lower(): if inputs_dict[key] > 1:
+tips.append("⚠ Chest pain: Urgent ECG/advice recommended.") else:
+tips.append("Chest pain level low.") break
+# general
+
+tips.append("General: 30 min daily exercise, balanced diet, regular checkups.") return tips
+
+
+# ---------- PERFORMANCE TAB ----------
+
+def _create_performance_tab(self):
+ 
+perf = tk.Frame(self.notebook, bg="#F1F8E9") self.notebook.add(perf, text="¡#ç / Model Performance")
+
+tk.Label(perf, text="Model Performance & Explainability", font=("Times New Roman", 18, "bold"),
+
+bg="#F1F8E9", fg="#2E7D32").pack(pady=10)
+
+
+
+acc_frame = tk.Frame(perf, bg="#F1F8E9") acc_frame.pack(padx=10, pady=6)
+fig, ax = plt.subplots(figsize=(6,3), dpi=90) names = list(model_accuracies.keys())
+vals = [model_accuracies[n] for n in names]
+ax.bar(names, vals, color=['#42A5F5','#26A69A','#FFB74D']) ax.set_ylim(0,100)
+ax.set_ylabel("Accuracy (%)") ax.set_title("Model comparison (test set)") for i,v in enumerate(vals):
+ax.text(i, v+1, f"{v:.2f}%", ha='center', fontsize=9) canvas_acc = FigureCanvasTkAgg(fig, master=acc_frame) canvas_acc.draw()
+canvas_acc.get_tk_widget().pack()
+
+
+
+cm_frame = tk.Frame(perf, bg="#F1F8E9") cm_frame.pack(padx=10, pady=6, fill="x")
+tk.Label(cm_frame, text="Select model -> Show Confusion Matrix & Explainability:", bg="#F1F8E9").pack(side="left")
+ 
+self.cm_choice	=	ttk.Combobox(cm_frame,	values=list(self.models.keys()), state="readonly", width=22)
+
+self.cm_choice.set(list(self.models.keys())[0]) self.cm_choice.pack(side="left", padx=8)
+tk.Button(cm_frame,	text="Show",	command=self._show_confusion_and_explain, bg="#80CBC4").pack(side="left", padx=6)
+
+
+
+self.cm_explain_container = tk.Frame(perf, bg="#F1F8E9") self.cm_explain_container.pack(fill="both", expand=True, padx=10, pady=6)
+
+
+def _show_confusion_and_explain(self):
+
+for w in self.cm_explain_container.winfo_children(): w.destroy()
+model_name = self.cm_choice.get() model = self.models[model_name] preds = model.predict(self.X_test)
+cm = confusion_matrix(self.y_test, preds) fig, ax = plt.subplots(figsize=(4,3), dpi=90) ax.imshow(cm, cmap='Blues')
+ax.set_title(f"Confusion Matrix: {model_name}") ax.set_xlabel("Predicted") ax.set_ylabel("Actual")
+for i in range(cm.shape[0]): for j in range(cm.shape[1]):
+ax.text(j, i, cm[i, j], ha="center", va="center", color="red") canvas_cm = FigureCanvasTkAgg(fig, master=self.cm_explain_container)
+ 
+canvas_cm.draw()
+
+canvas_cm.get_tk_widget().grid(row=0, column=0, padx=6, pady=6)
+
+
+
+explain_frame = tk.Frame(self.cm_explain_container, bg="#F1F8E9")
+explain_frame.grid(row=0, column=1, sticky="nsew", padx=6, pady=6) tk.Label(explain_frame,	text="Top	features	(explainability)",	bg="#F1F8E9",
+font=("Segoe UI", 12, "bold")).pack(pady=4) try:
+if SHAP_AVAILABLE and hasattr(model, "predict_proba"): explainer = shap.Explainer(model, self.X_train) shap_values = explainer(self.X_test[:50])
+# compute mean |shap|
+
+mean_abs = np.abs(shap_values.values).mean(axis=0)
+
+feat_imp	=	pd.Series(mean_abs, index=self.feature_columns[:len(mean_abs)]).sort_values(ascending=False)[:8]
+
+fig3, ax3 = plt.subplots(figsize=(4,3), dpi=90) feat_imp.plot.barh(ax=ax3, color="#5DADE2") ax3.invert_yaxis()
+ax3.set_xlabel("Mean |SHAP value|")
+
+canvas_imp = FigureCanvasTkAgg(fig3, master=explain_frame) canvas_imp.draw()
+canvas_imp.get_tk_widget().pack() else:
+if hasattr(model, "feature_importances_"): fi = model.feature_importances_
+fi_series	=	pd.Series(fi, index=self.feature_columns[:len(fi)]).sort_values(ascending=False)[:8]
+ 
+fig3, ax3 = plt.subplots(figsize=(4,3), dpi=90) fi_series.plot.barh(ax=ax3, color="#5DADE2") ax3.invert_yaxis()
+ax3.set_xlabel("Feature importance")
+
+canvas_imp = FigureCanvasTkAgg(fig3, master=explain_frame) canvas_imp.draw()
+canvas_imp.get_tk_widget().pack() else:
+tk.Label(explain_frame, text="Explainability not available for this model.", bg="#F1F8E9").pack(pady=6)
+
+except Exception as e:
+
+tk.Label(explain_frame, text="Explainability error: " + str(e), bg="#F1F8E9", fg="red").pack(pady=6)
+
+
+
+def _update_explainability(self, model_name, arr): try:
+self.cm_choice.set(model_name) self._show_confusion_and_explain() self.notebook.select(2)
+except Exception: pass
+
+
+# ---------- RECORDS TAB ----------
+
+def _create_records_tab(self):
+
+rec_tab = tk.Frame(self.notebook, bg="#FFF8E1") self.notebook.add(rec_tab, text="  Patient Records")
+ 
+tk.Label(rec_tab, text="In-Memory Patient Records", font=("Times New Roman", 16, "bold"), bg="#FFF8E1").pack(pady=8)
+
+cols = ("timestamp","model","result","prob")
+
+self.tree = ttk.Treeview(rec_tab, columns=cols, show="headings", height=12) self.tree.heading("timestamp", text="Timestamp")
+self.tree.heading("model", text="Model") self.tree.heading("result", text="Result") self.tree.heading("prob", text="Probability (%)") self.tree.column("timestamp", width=250) self.tree.column("model", width=150) self.tree.column("result", width=100) self.tree.column("prob", width=120) self.tree.pack(padx=12, pady=8, fill="x")
+btnf = tk.Frame(rec_tab, bg="#FFF8E1") btnf.pack(pady=6)
+ttk.Button(btnf, text="Refresh", command=self.load_records).grid(row=0, column=0, padx=6)
+ttk.Button(btnf,	text="Clear	Records",	command=self._clear_records).grid(row=0, column=1, padx=6)
+
+ttk.Button(btnf,	text="Back	to	Home",	command=lambda: self.notebook.select(0)).grid(row=0, column=2, padx=6)
+
+
+
+def load_records(self):
+
+for r in self.tree.get_children(): self.tree.delete(r)
+for rec in patient_records:
+ 
+self.tree.insert("",	"end",	values=(rec["timestamp"],	rec["model"],	rec["result"], f"{rec['prob']:.2f}"))
+
+
+
+def _clear_records(self):
+
+if messagebox.askyesno("Confirm", "Clear all in-memory records?"): patient_records.clear()
+self.load_records() self._refresh_home_history()
+
+# ---------- CHATBOT TAB ----------
+
+def _create_chatbot_tab(self):
+
+chat = tk.Frame(self.notebook, bg="#F0F8FF") self.notebook.add(chat, text="<C Chatbot")
+tk.Label(chat, text="AI Health Assistant", font=("Times New Roman", 18, "bold"),
+bg="#F0F8FF", fg="#0B486B").pack(pady=8)
+
+self.chatbox = tk.Text(chat, height=20, state="disabled", wrap="word", bg="#FFFFFF") self.chatbox.pack(padx=10, pady=6, fill="both", expand=True)
+entry_frame = tk.Frame(chat, bg="#F0F8FF") entry_frame.pack(fill="x", padx=10, pady=6) self.chat_entry = tk.Entry(entry_frame, width=88) self.chat_entry.pack(side="left", padx=(2,6))
+tk.Button(entry_frame,	text="Send",	bg="#AED581", command=self._chat_send).pack(side="left")
+
+self._chat_reply("Bot", "Hello — I'm your Heart Health Assistant. Ask about 'diet', 'exercise', 'stress', or 'tips'.")
+
+
+
+def _chat_send(self):
+ 
+txt = self.chat_entry.get().strip() if not txt:
+return self._chat_reply("You", txt)
+self.chat_entry.delete(0, tk.END) q = txt.lower()
+if "diet" in q:
+
+ans = "Eat vegetables, reduce saturated fat and sugar, prefer whole grains and lean protein."
+
+elif "exercise" in q:
+
+ans = "Aim for 150 minutes of moderate aerobic exercise weekly (e.g., brisk walking)." elif "stress" in q:
+ans = "Practice deep breathing, mindfulness, and regular physical activity to relieve
+stress."
+
+elif "chol" in q:
+
+ans = "Limit fried/processed foods, eat fiber-rich foods, and consult your doctor about meds if needed."
+
+elif "hi" in q or "hello" in q:
+
+ans = "Hi! How can I help with your heart health today?" else:
+ans = "Try asking about 'diet', 'exercise', 'stress', 'cholesterol' or request 'tips'." self._chat_reply("Bot", ans)
+
+
+def _chat_reply(self, sender, msg): self.chatbox.config(state="normal") self.chatbox.insert(tk.END, f"{sender}: {msg}\n\n") self.chatbox.config(state="disabled")
+ 
+self.chatbox.see(tk.END)
+
+
+
+#	Run
+
+if   name	== "  main  ":
+
+app = HeartApp() app.mainloop()
